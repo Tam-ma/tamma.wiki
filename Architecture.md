@@ -1,286 +1,377 @@
 # Tamma Architecture Overview
 
-Tamma's architecture is designed for **autonomous operation**, **multi-provider flexibility**, and **production-grade quality gates**.
+Tamma's architecture is a **dual-stack** system: TypeScript (Node.js 22 LTS) for AI providers, CLI, API, and dashboard; C# (.NET 8) for ELSA workflow orchestration. The two stacks communicate via HTTP APIs and shared PostgreSQL storage.
 
 ## High-Level Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                      Tamma Platform                          │
-├─────────────────────────────────────────────────────────────┤
-│                                                               │
-│  ┌─────────────────┐         ┌─────────────────┐           │
-│  │  Orchestrator   │◄───────►│  Worker Pool    │           │
-│  │  (Coordinator)  │         │  (Executors)    │           │
-│  └────────┬────────┘         └────────┬────────┘           │
-│           │                           │                     │
-│           ▼                           ▼                     │
-│  ┌────────────────────────────────────────────────┐        │
-│  │         Development Context Bus (DCB)          │        │
-│  │         Event Sourcing & Audit Trail          │        │
-│  └────────────────────────────────────────────────┘        │
-│           │                           │                     │
-│  ┌────────▼────────┐         ┌───────▼──────┐             │
-│  │  AI Provider    │         │  Git Platform│             │
-│  │  Abstraction    │         │  Abstraction │             │
-│  └────────┬────────┘         └───────┬──────┘             │
-│           │                           │                     │
-└───────────┼───────────────────────────┼─────────────────────┘
-            │                           │
-            ▼                           ▼
-    ┌───────────────┐          ┌───────────────┐
-    │ Claude/GPT-4  │          │ GitHub/GitLab │
-    │ Gemini/Local  │          │ Gitea/Forgejo │
-    └───────────────┘          └───────────────┘
+CLI / Web / Mobile / GitHub / GitLab / Gitea
+                    |
+               NORMALIZE TO EVENT
+                    |
+                    v
++----------------------------------------------------------+
+|  TAMMA ENGINE (TypeScript)                                |
+|                                                           |
+|  +-- @tamma/cli ----------+  +-- @tamma/api -----------+ |
+|  | tamma start (CLI)      |  | Fastify REST API        | |
+|  | tamma server (HTTP)    |  | GitHub OAuth             | |
+|  | tamma api (SaaS)       |  | Webhook handlers         | |
+|  +------------------------+  | Settings/Admin routes     | |
+|                               | Knowledge base routes     | |
+|  +-- @tamma/orchestrator -+  | SaaS routes (LLM proxy)  | |
+|  | Engine brain            |  +-------------------------+ |
+|  | ElsaClient bridge       |                              |
+|  | SaaS coordinator        |  +-- @tamma/dashboard ----+ |
+|  +------------------------+  | React SPA (Vite)         | |
+|                               | Admin panel              | |
+|  +-- @tamma/providers ----+  | Settings management      | |
+|  | Claude Code (CLI agent) |  | Knowledge base UI        | |
+|  | OpenCode (CLI agent)    |  +-------------------------+ |
+|  | OpenRouter (LLM API)    |                              |
+|  | Zen MCP (LLM API)       |                              |
+|  | Role-based resolver      |                              |
+|  | Provider chain + circuit |                              |
+|  | breaker health tracking  |                              |
+|  +------------------------+                              |
+|                                                           |
+|  +-- @tamma/shared -------+  +-- @tamma/intelligence --+ |
+|  | Content sanitizer       |  | Codebase indexer        | |
+|  | URL validator            |  | Vector DB integration   | |
+|  | Action gating            |  | RAG pipeline            | |
+|  | Secure fetch             |  | Knowledge base          | |
+|  | Diagnostics queue        |  | Context aggregator      | |
+|  | Agent config types       |  +------------------------+ |
+|  +------------------------+                              |
+|                                                           |
+|  +-- @tamma/platforms ----+  +-- @tamma/mcp-client ----+ |
+|  | IGitPlatform interface  |  | MCP protocol client     | |
+|  | GitHub implementation   |  | Tool interceptor chain  | |
+|  | (GitLab, Gitea planned) |  | Transport layer         | |
+|  +------------------------+  +------------------------+ |
+|                                                           |
+|  +-- @tamma/cost-monitor -+  +-- @tamma/gates ---------+ |
+|  | Cost calculator         |  | Permission enforcer     | |
+|  | Usage tracker            |  | Violation recorder      | |
+|  | Alert manager            |  | Tool/command matchers   | |
+|  +------------------------+  +------------------------+ |
+|                                                           |
+|  +-- @tamma/scrum-master -+  +-- @tamma/observability -+ |
+|  | Task supervisor          |  | Pino structured logger  | |
+|  | Approval workflow        |  +------------------------+ |
+|  | Learning capture          |                              |
+|  | Agent coordinator         |                              |
+|  +------------------------+                              |
++----------------------------------------------------------+
+                    |
+          HTTP API (ElsaClient)
+                    |
+                    v
++----------------------------------------------------------+
+|  ELSA WORKFLOW ENGINE (C# / .NET 8)                       |
+|                                                           |
+|  +-- Tamma.ElsaServer ----+  +-- Tamma.Studio ---------+ |
+|  | 20+ code-first workflows|  | Custom Blazor WASM      | |
+|  | Workflow seeder          |  | Tamma-branded UI        | |
+|  | REST API                 |  | UI hint handlers        | |
+|  +------------------------+  +------------------------+ |
+|                                                           |
+|  +-- Tamma.Activities ----+  +-- Tamma.Core -----------+ |
+|  | ADL (issue selection,   |  | Enums (MentorshipState) | |
+|  |   branch, PR, merge)   |  | Models                  | |
+|  | AI (Claude, context,    |  +------------------------+ |
+|  |   suggestions)          |                              |
+|  | Assessment              |  +-- Tamma.Data -----------+ |
+|  | Blocker diagnosis       |  | DB context               | |
+|  | Context gathering       |  | Migrations               | |
+|  | Debug pipeline          |  +------------------------+ |
+|  | Integration (GitHub,    |                              |
+|  |   Slack, Jira, Email)  |  +-- Tamma.Api ------------+ |
+|  | LLM Call (inline,       |  | .NET REST API            | |
+|  |   tools, budget,       |                              |
+|  |   circuit breaker)     |                              |
+|  | Mentorship              |                              |
+|  | Review                  |                              |
+|  | Security                |                              |
+|  | TDD / Testing           |                              |
+|  | Tool Execution          |                              |
+|  +------------------------+                              |
+|                                                           |
+|  Code-First Workflows:                                    |
+|  - AdlOrchestratorWorkflow (main ADL loop)               |
+|  - SingleIssueCycleWorkflow (full issue lifecycle)        |
+|  - LlmCallWorkflow (provider chain + budget + circuit)   |
+|  - MentorshipWorkflow (28-state mentorship)              |
+|  - TddWorkflow, TddWithDebugRetryWorkflow               |
+|  - TestingWorkflow, CiWithDebugRetryWorkflow             |
+|  - ContextGatheringWorkflow                               |
+|  - PlanGenerationWorkflow                                 |
+|  - CodeReviewWorkflow, ReviewFixWorkflow                  |
+|  - BranchCreationWorkflow, PullRequestWorkflow            |
+|  - MergeWorkflow, MergeApprovalWorkflow                  |
+|  - IssueSelectionWorkflow                                 |
+|  - AssessmentWorkflow, BlockerDiagnosisWorkflow           |
+|  - DebuggingWorkflow                                      |
++----------------------------------------------------------+
+                    |
+                    v
++----------------------------------------------------------+
+|  INFRASTRUCTURE                                           |
+|                                                           |
+|  PostgreSQL 17  |  RabbitMQ  |  ChromaDB  |  OpenSearch  |
+|  (data, events, |  (message  |  (vector   |  (log        |
+|   ELSA state)   |   broker)  |   store)   |   aggregation)|
+|                                                           |
+|  nginx-proxy    |  Cloudflare DNS                         |
+|  (reverse proxy |  (app/api/elsa.tamma.dev, Full SSL)    |
+|   + dashboard)  |                                         |
++----------------------------------------------------------+
 ```
 
 ## Core Components
 
-### 1. Hybrid Orchestrator/Worker Architecture
+### 1. TypeScript Layer
 
-**Orchestrator Mode** (Stateful Coordinator):
-- Manages task queue and worker pool
-- Coordinates autonomous development loop
-- Tracks in-flight tasks and state
-- Exposes REST API and WebSocket for monitoring
-- Persists state for graceful restart
-
-**Worker Mode** (Stateless Executor):
-- Executes single tasks (issue analysis, code generation, test generation, PR creation)
-- Reports progress and results to orchestrator
-- Can run in CI/CD pipelines or as background workers
-- No state persistence required
-
-**Standalone Mode** (Direct Execution):
-- CLI-driven execution without orchestrator
-- Single-issue processing
-- Local development and testing
-
-[→ Detailed Architecture Doc](https://github.com/meywd/tamma/blob/main/docs/architecture.md)
-
----
-
-### 2. AI Provider Abstraction (`@tamma/providers`)
+#### AI Provider Abstraction (`@tamma/providers`)
 
 **Interface-Based Design:**
-- `IAIProvider` interface defines standard operations:
-  - `generateCode()` - Code generation
-  - `analyzeContext()` - Context analysis
-  - `suggestFix()` - Error fix suggestions
-  - `reviewChanges()` - Code review
+- `IAIProvider` interface defines standard LLM operations (synchronous and streaming messages)
+- `IAgentProvider` interface defines task-based agent operations (tool-calling CLI agents)
+- `ICLIAgentProvider` for providers that manage their own subprocess execution
 
-**Supported Providers:**
-- **Anthropic Claude** (reference implementation)
-- OpenAI GPT-4 / GPT-3.5-turbo
-- Google Gemini Pro
-- GitHub Copilot
-- OpenRouter (aggregator for 100+ models)
-- Local LLMs (Ollama, LM Studio, vLLM)
-- Zen MCP (Model Context Protocol)
+**Implemented Providers:**
 
-**Provider Capabilities Discovery:**
-- Dynamic capability query (streaming, models, token limits)
-- Automatic provider selection based on task requirements
-- Cost-aware routing (use cheaper models for simple tasks)
+| Provider | Class | Type | Status |
+|----------|-------|------|--------|
+| Anthropic Claude Code | `ClaudeAgentProvider` | CLI agent (IAgentProvider) | Implemented |
+| OpenCode | `OpenCodeProvider` | CLI agent (IAgentProvider) | Implemented |
+| OpenRouter | `OpenRouterProvider` | LLM provider (IAIProvider) | Implemented |
+| Zen MCP | `ZenMCPProvider` | LLM provider (IAIProvider) | Implemented |
 
----
+LLM providers are auto-wrapped via `wrapAsAgent()` to satisfy the `IAgentProvider` contract.
 
-### 3. Git Platform Abstraction (`@tamma/platforms`)
+#### Config-Driven Multi-Agent System (Epic 9)
 
-**Interface-Based Design:**
-- `IGitPlatform` interface defines standard operations:
-  - `createPR()` - Pull request creation
-  - `commentOnPR()` - Add PR comments
-  - `mergePR()` - Merge pull requests
-  - `getIssue()` - Fetch issue details
-  - `createBranch()` - Create git branches
-  - `triggerCI()` - Trigger CI/CD pipelines
+See [Epic 9 wiki page](Epic-9-Agent-Management) for full details. Key components:
+- `RoleBasedAgentResolver` -- maps workflow phases to agent roles to provider chains
+- `ProviderChain` -- ordered fallback with health and budget checks
+- `ProviderHealthTracker` -- three-state circuit breaker per provider+model
+- `AgentPromptRegistry` -- 6-level resolution chain with template interpolation
+- `AgentProviderFactory` -- creates providers by name from configuration
 
-**Supported Platforms:**
-- **GitHub** (reference implementation)
-- GitLab (self-hosted and cloud)
-- Gitea (self-hosted)
-- Forgejo (Gitea fork, self-hosted)
-- Bitbucket (Cloud and Server)
-- Azure DevOps (Services and Server)
-- Plain Git (local repositories, no platform features)
+#### Security Layer (`@tamma/shared/security`)
 
-**Platform Normalization:**
-- Unified data models for PRs, issues, branches, CI status
-- Abstraction over platform differences (GitHub PRs vs GitLab Merge Requests)
-- Pagination and rate limit handling
+Defense-in-depth with four components:
+- **ContentSanitizer**: HTML stripping, zero-width char removal, prompt injection detection (4 categories), NFKD normalization
+- **URL Validator**: Numeric octet parsing for RFC 1918 ranges, IPv6 support, SSRF protection
+- **Action Gating**: Shell command blocklist with normalization (no regex, no ReDoS risk)
+- **Secure Fetch**: SSRF-protected HTTP with redirect re-validation, Content-Type allowlist, size limits
 
----
+#### Context & Knowledge (`@tamma/intelligence`)
 
-### 4. Development Context Bus (DCB)
+- **Codebase Indexer**: File discovery, TypeScript-aware chunking, embedding service (OpenAI, Cohere, Ollama)
+- **Vector Store**: Base interface with 5 providers (ChromaDB, pgvector, Pinecone, Qdrant, Weaviate)
+- **RAG Pipeline**: Query processing, retrieval, ranking, assembly with hybrid search
+- **Knowledge Base**: Recommendations, prohibitions, learnings with pattern matching and relevance ranking
+- **Context Aggregator**: Multi-source context assembly with token budget management
 
-**Event Sourcing Architecture:**
-- All state mutations emitted as events
-- Complete audit trail for debugging and transparency
-- Event replay for testing and rollback
-- PostgreSQL + event store for persistence
+#### MCP Client (`@tamma/mcp-client`)
 
-**Event Types:**
-- IssueAnalyzed
-- CodeGenerated
-- TestsGenerated
-- ReviewCompleted
-- PRCreated
-- QualityGatePassed/Failed
-- EscalationTriggered
+- Full MCP protocol client with stdio, SSE, and WebSocket transports
+- Connection pooling and health monitoring
+- `ToolInterceptorChain` with pre/post hooks for sanitization and URL validation
+- Server registry and capability caching
 
----
+#### Git Platform (`@tamma/platforms`)
 
-### 5. Autonomous Development Loop
+- `IGitPlatform` interface with GitHub implementation
+- Operations: PR creation, comments, merge, issue management, branch creation, CI triggering
+- Rate limiting, pagination, error mapping
 
-```
-┌──────────────────────────────────────────────────────┐
-│                Autonomous Loop                       │
-├──────────────────────────────────────────────────────┤
-│                                                       │
-│  1. Issue Selection     ──►  Select from backlog    │
-│  2. Issue Analysis      ──►  AI analyzes requirements│
-│  3. Plan Generation     ──►  Break into steps       │
-│  4. Code Generation     ──►  TDD: test-first impl   │
-│  5. Test Execution      ──►  Run tests, validate    │
-│  6. Code Review         ──►  AI reviews changes     │
-│  7. Quality Gates       ──►  Security, perf, tests  │
-│  8. PR Creation         ──►  Create pull request    │
-│  9. CI/CD Integration   ──►  Trigger pipelines      │
-│  10. Decision Point     ──►  Merge or Escalate      │
-│                                                       │
-└──────────────────────────────────────────────────────┘
-```
+#### Cost Monitoring (`@tamma/cost-monitor`)
 
-**Quality Gates (Mandatory):**
-- Test coverage ≥ 80%
-- Security scanning (SAST, dependency scan)
-- Performance regression detection
-- Code review approval (AI + optional human)
-- CI/CD pipeline success
+- Usage tracking per provider+model
+- Cost calculation with configurable pricing
+- Limit management with budget alerts
+- File and in-memory storage backends
 
-**Escalation Triggers:**
-- Ambiguous requirements detected
-- Test coverage below threshold
-- Security vulnerabilities found
-- Breaking changes detected
-- CI/CD pipeline failures
+#### Permissions (`@tamma/gates`)
 
----
+- Permission enforcer with tool, command, and glob matchers
+- Violation recording and alerting
+- Configurable default permission sets
 
-## Technology Stack
+#### Scrum Master (`@tamma/scrum-master`)
 
-### Backend
-- **Runtime:** Node.js 22 LTS
-- **Language:** TypeScript 5.7+ (strict mode)
-- **Framework:** Fastify (HTTP server, WebSocket)
-- **Database:** PostgreSQL 17 (state, queue, events)
-- **Event Store:** PostgreSQL + event sourcing library
+- Task supervisor for agent coordination
+- Approval workflow management
+- Learning capture from completed tasks
+- Alert management
 
-### AI & ML
-- **AI SDKs:**
-  - `@anthropic-ai/sdk` - Claude API
-  - `openai` - GPT-4 API
-  - `@google/generative-ai` - Gemini API
-  - `@modelcontextprotocol/sdk` - MCP integration
-- **Tool Integration:** Native function calling / tool use
+### 2. C# / ELSA Layer
 
-### Git & Platform Integration
-- **GitHub:** `@octokit/rest` (REST API v4 + GraphQL)
-- **GitLab:** `@gitbeaker/node` (GitLab SDK)
-- **Bitbucket:** REST API v2 (Cloud), REST API (Server)
-- **Azure DevOps:** `azure-devops-node-api` (official SDK)
-- **Local Git:** `simple-git` (local operations)
+The ELSA workflow engine (apps/tamma-elsa/) provides the orchestration backbone. ELSA 3 is a .NET workflow engine that supports code-first workflow definitions, visual designer (ELSA Studio), persistence, and bookmarks for long-running processes.
 
-### Observability
-- **Metrics:** Prometheus + Grafana
-- **Tracing:** OpenTelemetry
-- **Logging:** Pino (structured JSON logs)
-- **Health Checks:** `/health`, `/ready`, `/metrics` endpoints
+**Activity Categories:**
 
-### Deployment
-- **Containers:** Docker multi-stage builds
-- **Orchestration:** Kubernetes (Helm charts)
-- **CI/CD:** GitHub Actions, GitLab CI
-- **Package Management:** pnpm workspaces (monorepo)
+| Category | Activities | Purpose |
+|----------|-----------|---------|
+| ADL | SelectIssue, CreateBranch, CreatePR, MergePR, WaitForApproval, AnalyzeReview, CheckLimits | Autonomous Development Loop steps |
+| AI | ClaudeAnalysis, ContextGathering, SuggestionGenerator | AI-powered analysis |
+| Assessment | GenerateQuestions, DeliverQuestions, WaitForResponse, AnalyzeResponse, ClassifyResult, UpdateSkillProfile | Developer skill assessment |
+| Blocker | ClassifyBlocker, CollectCIStatus, CollectGitActivity, CollectInactivity, DetectProgress, EscalateToSenior | Blocker diagnosis and resolution |
+| Context | FetchFileContents, FetchRecentCommits, FetchSessionHistory, FetchSimilarPatterns, FetchStoryMetadata, FetchTestResults, AssembleContext, ApplyBudget | Context gathering pipeline |
+| Debug | CollectErrorMessages, CollectGitHistory, CollectRelevantCode, CollectReproductionSteps, CollectTestResults, ClassifyDebugContext, SelectHypothesis, RefineHypothesis, AIDiagnosis, WriteRegressionTest, CompileDebugReport, RecordResolution | Systematic debugging pipeline |
+| Integration | GitHub, Slack, Jira, Email | External service integration |
+| LlmCall | CallLlm, CallLlmInline, CheckBudget, CheckCircuitBreaker, RecordDiagnostics, ResolveAgentConfig, ResolveLlmPrompt, ResolveTools | LLM interaction with agentic tool loop |
+| Mentorship | AssessJuniorCapability, MonitorImplementation, DiagnoseBlocker, ProvideGuidance, QualityGateCheck, CodeReview, MergeComplete | Mentorship workflow steps |
+| Review | (via ADL) AnalyzeReview, ApplyReviewFixes | Code review cycle |
+| Security | (in LlmCall) CommandValidator, PathValidator | Security enforcement in workflows |
+| TDD / Testing | (via workflows) TDD cycle management, test execution | Test-first development |
+| Tool Execution | FileRead, FileWrite, SearchCode, ShellExecute, RunTests, GitOperations, ToolExecutorRegistry, ContextCompactor, TokenEstimator | In-process tool execution for agentic LLM calls |
 
----
+### 3. Infrastructure
 
-## Security & Quality
+#### Docker Compose Stack
 
-### Authentication & Authorization
-- API token-based authentication (GitHub PAT, GitLab PAT, etc.)
-- OAuth2 support for user-facing flows
-- Secure credential storage (OS keychain integration)
+The production deployment runs on Hetzner CPX42 (16GB RAM):
 
-### Input Validation
-- JSON Schema validation for all inputs
-- Rate limiting and throttling
-- Injection attack prevention
+| Service | Technology | Memory | Purpose |
+|---------|-----------|--------|---------|
+| PostgreSQL | 17 | 2GB | Data, events, ELSA state |
+| RabbitMQ | Latest | 512MB | Message broker |
+| ChromaDB | Latest | 1GB | Vector store |
+| elsa-server | .NET 8 | 1GB | ELSA workflow engine |
+| tamma-api-dotnet | .NET 8 | 512MB | .NET REST API |
+| tamma-api | Node.js 22 | 512MB | Fastify REST API |
+| tamma-engine | Node.js 22 | 1GB | TypeScript engine |
+| tamma-dashboard | nginx | 256MB | React SPA |
+| elsa-studio | nginx | 128MB | Custom Blazor WASM |
+| nginx-proxy | nginx | 128MB | Reverse proxy |
+| OpenSearch (opt-in) | 2.x | 3GB | Log aggregation |
 
-### Quality Assurance
-- **Test Coverage:** 80% line, 75% branch, 85% function
-- **Linting:** ESLint + Prettier
-- **Type Safety:** TypeScript strict mode
-- **CI/CD:** Automated testing on all PRs
+Total: ~7.1GB without observability, ~11.8GB with OpenSearch.
+
+#### CI/CD Pipelines (GitHub Actions)
+
+| Workflow | Purpose |
+|----------|---------|
+| ci.yml | Build, lint, test on PRs |
+| deploy.yml | Deploy to VPS via SSH |
+| docker-publish.yml | Build and push Docker images to GHCR |
+| docker-smoke-test.yml | Smoke test Docker Compose stack |
+| release.yml | Create GitHub releases |
+| tamma-worker.yml | GitHub Actions worker template |
+| codeql.yml | Code security scanning |
 
 ---
 
 ## Deployment Modes
 
-### 1. Orchestrator Mode (Production)
+### 1. CLI Mode (`tamma start`)
 ```bash
-tamma --mode orchestrator --config ~/.tamma/config.json
+tamma start --config ~/.tamma/config.json
 ```
-- Runs as HTTP server with REST API
-- Manages worker pool
-- Persists state in PostgreSQL
-- Suitable for multi-user, production deployments
+- Self-hosted engine running locally
+- Agents execute on user's machine (Claude Code, OpenCode)
+- No cloud dependencies required
+- ELSA workflow engine embedded or connected locally
 
-### 2. Worker Mode (Distributed)
+### 2. Server Mode (`tamma server`)
 ```bash
-tamma --mode worker --orchestrator-url http://orchestrator:3000
+tamma server --port 3000
 ```
-- Stateless executor
-- Polls orchestrator for tasks
-- Can run in CI/CD or as background worker
-- Horizontally scalable
+- Self-hosted HTTP server with REST API
+- Dashboard accessible at configured URL
+- Manages worker pool locally
+- Suitable for small team deployments
 
-### 3. Standalone Mode (Development)
+### 3. SaaS Mode (`tamma api`)
 ```bash
-tamma --mode standalone --issue 123
+# Entrypoint: packages/api/src/serve.ts
 ```
-- Direct CLI execution
-- No orchestrator required
-- Suitable for local development and testing
+- Multi-tenant SaaS deployment
+- GitHub App authentication
+- Agents dispatched to user's GitHub Actions runners
+- User code never leaves their infrastructure
+- LLM proxy for users without their own API keys
 
 ---
 
-## Monitoring & Observability
+## Security Model
 
-### Metrics (Prometheus)
-- `tamma_tasks_completed_total` - Total tasks completed
-- `tamma_tasks_duration_seconds` - Task execution time
-- `tamma_quality_gate_failures_total` - Quality gate failures
-- `tamma_escalations_total` - Human escalations triggered
-- `tamma_ai_provider_requests_total` - AI provider API calls
-- `tamma_ai_provider_tokens_total` - Token usage by provider
+```
+External Input (issue body, PR comments, MCP tool results)
+         |
+         v
+MCP ToolInterceptorChain
+  Pre: URL validation (block private IPs in tool args)
+  Post: ContentSanitizer.sanitizeOutput() (strip HTML from results)
+         |
+         v
+SecureAgentProvider (ContentSanitizer.sanitize())
+  - Null byte removal (always)
+  - HTML stripping
+  - Zero-width char removal (bidi override protection)
+  - Prompt injection detection (4 categories + encoding evasion)
+         |
+         v
+IAgentProvider.executeTask()  [claude-code, opencode, openrouter, zen-mcp]
+         |
+         v
+SecureAgentProvider post-call (ContentSanitizer.sanitizeOutput())
+  - Strip HTML outside code blocks
+  - Remove zero-width chars
+         |
+         v
+AgentTaskResult -> engine logic
 
-### Distributed Tracing (OpenTelemetry)
-- End-to-end request tracing
-- Service-to-service call visibility
-- Performance bottleneck identification
+Shell commands: evaluateAction() with substring blocklist (no regex, no ReDoS)
+Outbound HTTP: secureFetch() with SSRF protection and redirect re-validation
+```
 
-### Logging (Pino)
-- Structured JSON logs
-- Context propagation (trace ID, span ID)
-- Log aggregation (Elasticsearch, Loki)
+C# ELSA layer has its own security pipeline (Epic 11):
+- LLM input sanitization in prompt resolution activities
+- Tool call validation (name allowlist, argument schema, size cap)
+- Output sanitization before storage/display
+- Fail-closed guards on circuit breaker and budget checks
+
+---
+
+## Technology Stack
+
+### TypeScript (Node.js 22 LTS)
+- **Language:** TypeScript 5.7+ (strict mode)
+- **Framework:** Fastify 5.x (HTTP server)
+- **Package Manager:** pnpm 9+ (monorepo)
+- **Testing:** Vitest 3.x
+- **Build:** esbuild + tsc
+- **CLI:** Custom command system
+- **Logging:** Pino
+- **Date/Time:** dayjs
+
+### C# (.NET 8)
+- **Workflow Engine:** ELSA Workflows 3.x
+- **Studio:** Custom Blazor WASM (MudBlazor)
+- **ORM:** Entity Framework Core
+- **Database:** PostgreSQL (Npgsql)
+
+### Infrastructure
+- **Database:** PostgreSQL 17
+- **Message Broker:** RabbitMQ
+- **Vector Store:** ChromaDB (production), pgvector/Pinecone/Qdrant/Weaviate (supported)
+- **Log Aggregation:** OpenSearch (optional)
+- **Reverse Proxy:** nginx
+- **DNS/SSL:** Cloudflare
+- **Container Registry:** GHCR
+- **CI/CD:** GitHub Actions
 
 ---
 
 ## For More Details
 
 - [Full Architecture Document](https://github.com/meywd/tamma/blob/main/docs/architecture.md)
-- [Tech Spec Epic 1](https://github.com/meywd/tamma/blob/main/docs/tech-spec-epic-1.md)
-- [Tech Spec Epic 2](https://github.com/meywd/tamma/blob/main/docs/tech-spec-epic-2.md)
+- [Epic 9: Agent Management](Epic-9-Agent-Management)
+- [Epic 10: Engine Core](Epic-10-Engine-Core)
+- [Stories Index](Stories)
 - [PRD](https://github.com/meywd/tamma/blob/main/docs/PRD.md)
