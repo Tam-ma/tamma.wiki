@@ -6,6 +6,7 @@
 
 - [Project Roadmap](Roadmap) - All 27 epics with timeline and status
 - [Architecture](Architecture) - System architecture overview
+- [Tamma Desktop: Orchestrator & Agent Tools](Desktop-Orchestrator-and-Agent-Tools) - Governed models, limits, switching, handoffs, project-scoped history, and mid-work Orchestrator Q&A (`tamma-desktop` PRs #405–#407)
 - [Epics](Epics) - All 27 epics organized by phase
 - [Epic 1: Foundation](Epics/Epic-1-Foundation) - Core infrastructure (AI providers, Git platforms, CLI)
 - [Epic 1.5: Infrastructure & Deployment](Epics/Epic-1.5-Infrastructure) - Docker, CI/CD, SaaS coordinator
